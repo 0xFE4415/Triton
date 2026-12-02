@@ -280,12 +280,9 @@ namespace triton {
         case triton::ast::BV_NODE: {
           auto value = node->evaluate();
           auto bitSize = node->getBitvectorSize();
-          if (bitSize <= triton::bitsize::qword) {
-            return llvm::ConstantInt::get(this->llvmContext, llvm::APInt(bitSize, static_cast<uint64_t>(value), false));
-          }
-          else if (bitSize <= triton::bitsize::dqqword) {
-            std::array<uint64_t, 8> arr64;
-            for (uint64_t i = 0; i < bitSize / 64; i++) {
+          if (bitSize <= triton::bitsize::dqqword) {
+            std::array<uint64_t, 8> arr64{};
+            for (uint64_t i = 0; i < (bitSize + 63) / 64; i++) {
               arr64[i] = static_cast<uint64_t>(value >> (i * 64));
             }
             return llvm::ConstantInt::get(this->llvmContext, llvm::APInt(bitSize, arr64));

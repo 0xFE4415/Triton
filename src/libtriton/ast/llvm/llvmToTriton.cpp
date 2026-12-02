@@ -248,7 +248,12 @@ namespace triton {
         }
       }
       else if (constant != nullptr) {
-        return this->actx->bv(constant->getLimitedValue(), constant->getBitWidth());
+        triton::uint512 constantValue = 0;
+        const llvm::APInt& constantBits = constant->getValue();
+        for (unsigned word = 0; word < constantBits.getNumWords(); word++) {
+          constantValue |= triton::uint512(constantBits.getRawData()[word]) << (word * 64);
+        }
+        return this->actx->bv(constantValue, constant->getBitWidth());
       }
       else if (argument != nullptr) {
         return this->var(argument->getName().data(), argument->getType()->getScalarSizeInBits());

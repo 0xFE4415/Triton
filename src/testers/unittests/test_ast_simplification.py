@@ -758,6 +758,19 @@ class TestAstSimplificationLLVM(unittest.TestCase):
                 self.assertEqual(self.ctx.simplify(node_right, llvm=True).evaluate(), rotated_right, amount)
         return
 
+    def test_constants_wider_than_64_bits(self):
+        if VERSION.LLVM_INTERFACE is True:
+            symbolic = self.ctx.newSymbolicVariable(128, 'x')
+            full_value = 2**127 + 0x123456789abcdef0123456789
+            for width in [65, 100, 127]:
+                operand = self.ast.extract(width - 1, 0, self.ast.variable(symbolic))
+                self.ctx.setConcreteVariableValue(symbolic, full_value)
+                constant = (2**(width - 1) + 0x1234567890abcdef12345) & (2**width - 1)
+                node = self.ast.bvadd(operand, self.ast.bv(constant, width))
+                expected = ((full_value & (2**width - 1)) + constant) & (2**width - 1)
+                self.assertEqual(self.ctx.simplify(node, llvm=True).evaluate(), expected, width)
+        return
+
     def test_rotation_amount_multiple_of_width(self):
         if VERSION.LLVM_INTERFACE is True:
             symbolic = self.ctx.newSymbolicVariable(128, 'x')
