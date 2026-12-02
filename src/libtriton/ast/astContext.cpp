@@ -390,6 +390,18 @@ namespace triton {
     }
 
 
+    static SharedAbstractNode rotationAmountModuloSize(AstContext& astContext, const SharedAbstractNode& rot, triton::uint32 size) {
+      if (rot->getType() == INTEGER_NODE)
+        throw triton::exceptions::Ast("AstContext::rotationAmountModuloSize(): The rotation amount must be a bitvector node.");
+
+      auto rotSize = rot->getBitvectorSize();
+      if (rotSize < size)
+        return astContext.bvurem(astContext.zx(size - rotSize, rot), astContext.bv(size, size));
+      auto amount = astContext.bvurem(rot, astContext.bv(size, rotSize));
+      return (rotSize > size) ? astContext.extract(size - 1, 0, amount) : amount;
+    }
+
+
     SharedAbstractNode AstContext::bvrol(const SharedAbstractNode& expr, const SharedAbstractNode& rot) {
       /*
        * If the mode SYMBOLIZE_INDEX_ROTATION we apply a AST transformation
@@ -401,9 +413,10 @@ namespace triton {
       if (this->modes->isModeEnabled(triton::modes::SYMBOLIZE_INDEX_ROTATION)) {
         auto size        = expr->getBitvectorSize();
         auto bvsize      = this->bv(size, size);
+        auto amount      = rotationAmountModuloSize(*this, rot, size);
         const auto& node = this->bvor(
-                             this->bvshl(expr, this->bvurem(rot, bvsize)),
-                             this->bvlshr(expr, this->bvsub(bvsize, this->bvurem(rot, bvsize)))
+                             this->bvshl(expr, amount),
+                             this->bvlshr(expr, this->bvsub(bvsize, amount))
                            );
         return node;
       }
@@ -451,9 +464,10 @@ namespace triton {
       if (this->modes->isModeEnabled(triton::modes::SYMBOLIZE_INDEX_ROTATION)) {
         auto size        = expr->getBitvectorSize();
         auto bvsize      = this->bv(size, size);
+        auto amount      = rotationAmountModuloSize(*this, rot, size);
         const auto& node = this->bvor(
-                             this->bvlshr(expr, this->bvurem(rot, bvsize)),
-                             this->bvshl(expr, this->bvsub(bvsize, this->bvurem(rot, bvsize)))
+                             this->bvlshr(expr, amount),
+                             this->bvshl(expr, this->bvsub(bvsize, amount))
                            );
         return node;
       }

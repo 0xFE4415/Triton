@@ -463,6 +463,39 @@ class TestAstConversion(unittest.TestCase):
                 self.assertEqual(self.ctx.evaluateAstViaSolver(node_right), rotated_right, amount)
         self.ctx.setMode(MODE.SYMBOLIZE_INDEX_ROTATION, False)
 
+    def test_symbolized_rotation_amount_with_different_width(self):
+        self.ctx.setMode(MODE.SYMBOLIZE_INDEX_ROTATION, True)
+        use_solver = 'Z3' in dir(SOLVER)
+        if use_solver:
+            self.ctx.setSolver(SOLVER.Z3)
+        value_width = 100
+        value = 0x123456789abcdef0123456789 & (2 ** value_width - 1)
+        for amount_width in [8, 16, 32, 64, 100, 128]:
+            amount_variable = self.ctx.newSymbolicVariable(amount_width, 'amount%d' % amount_width)
+            amount_node = self.astCtxt.variable(amount_variable)
+            node_left = self.astCtxt.bvrol(self.astCtxt.bv(value, value_width), amount_node)
+            node_right = self.astCtxt.bvror(self.astCtxt.bv(value, value_width), amount_node)
+            for amount in [0, 5, 100, 101, 2 ** (amount_width - 1) + 7, 2 ** amount_width - 1]:
+                shift = amount % value_width
+                rotated_left = ((value << shift) | (value >> (value_width - shift))) & (2 ** value_width - 1)
+                rotated_right = ((value >> shift) | (value << (value_width - shift))) & (2 ** value_width - 1)
+                self.ctx.setConcreteVariableValue(amount_variable, amount)
+                self.assertEqual(node_left.evaluate(), rotated_left, (amount_width, amount))
+                self.assertEqual(node_right.evaluate(), rotated_right, (amount_width, amount))
+                if use_solver:
+                    self.assertEqual(self.ctx.evaluateAstViaSolver(node_left), rotated_left, (amount_width, amount))
+                    self.assertEqual(self.ctx.evaluateAstViaSolver(node_right), rotated_right, (amount_width, amount))
+        self.ctx.setMode(MODE.SYMBOLIZE_INDEX_ROTATION, False)
+
+    def test_symbolized_rotation_rejects_integer_amount(self):
+        value = self.astCtxt.bv(0x80000001, 32)
+        integer_amount = self.astCtxt.bvrol(value, self.astCtxt.bv(5, 32)).getChildren()[1]
+        self.ctx.setMode(MODE.SYMBOLIZE_INDEX_ROTATION, True)
+        with self.assertRaises(Exception):
+            self.astCtxt.bvrol(value, integer_amount)
+        with self.assertRaises(Exception):
+            self.astCtxt.bvror(value, integer_amount)
+
     def test_fuzz_z3(self):
         if 'Z3' in dir(SOLVER):
             self.ctx.setSolver(SOLVER.Z3)
