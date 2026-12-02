@@ -209,14 +209,18 @@ namespace triton {
         case triton::ast::BVROL_NODE: {
           auto size = node->getBitvectorSize();
           auto rot  = static_cast<triton::uint64>(triton::ast::getInteger<triton::uint512>(node->getChildren()[1]) % size);
-          return this->llvmIR.CreateOr(this->llvmIR.CreateShl(children[0], rot % size), this->llvmIR.CreateLShr(children[0], (size - (rot % size))));
+          if (rot == 0)
+            return children[0];
+          return this->llvmIR.CreateOr(this->llvmIR.CreateShl(children[0], rot), this->llvmIR.CreateLShr(children[0], (size - rot)));
         }
 
         // bvror(expr, rot) = ((expr >> (rot % size)) | (expr << (size - (rot % size))))
         case triton::ast::BVROR_NODE: {
           auto size = node->getBitvectorSize();
           auto rot  = static_cast<triton::uint64>(triton::ast::getInteger<triton::uint512>(node->getChildren()[1]) % size);
-          return this->llvmIR.CreateOr(this->llvmIR.CreateLShr(children[0], rot % size), this->llvmIR.CreateShl(children[0], (size - (rot % size))));
+          if (rot == 0)
+            return children[0];
+          return this->llvmIR.CreateOr(this->llvmIR.CreateLShr(children[0], rot), this->llvmIR.CreateShl(children[0], (size - rot)));
         }
 
         case triton::ast::BVSDIV_NODE:
