@@ -115,12 +115,12 @@ namespace triton {
           return to_expr(this->context, Z3_mk_bvor(this->context, children[0], children[1]));
 
         case BVROL_NODE: {
-          triton::uint32 rot = triton::ast::getInteger<triton::uint32>(node->getChildren()[1]);
+          triton::uint32 rot = static_cast<triton::uint32>(triton::ast::getInteger<triton::uint512>(node->getChildren()[1]) % node->getBitvectorSize());
           return to_expr(this->context, Z3_mk_rotate_left(this->context, rot, children[0]));
         }
 
         case BVROR_NODE: {
-          triton::uint32 rot = triton::ast::getInteger<triton::uint32>(node->getChildren()[1]);
+          triton::uint32 rot = static_cast<triton::uint32>(triton::ast::getInteger<triton::uint512>(node->getChildren()[1]) % node->getBitvectorSize());
           return to_expr(this->context, Z3_mk_rotate_right(this->context, rot, children[0]));
         }
 

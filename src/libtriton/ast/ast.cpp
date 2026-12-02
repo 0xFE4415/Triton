@@ -611,11 +611,10 @@ namespace triton {
 
       value = this->children[0]->evaluate();
       const triton::uint512 amount = this->children[1]->evaluate();
-      const triton::uint32 width   = this->children[0]->getBitvectorSize();
-      shift = (amount >= width) ? width : static_cast<triton::uint32>(amount);
 
       /* Init attributes */
       this->size       = this->children[0]->getBitvectorSize();
+      shift            = (amount >= this->size) ? this->size : static_cast<triton::uint32>(amount);
       this->level      = 1;
       this->symbolized = false;
 
@@ -694,8 +693,9 @@ namespace triton {
         throw triton::exceptions::Ast("BvlshrNode::init(): Cannot take an array as argument.");
 
       /* Init attributes */
+      const triton::uint512 amount = this->children[1]->evaluate();
       this->size       = this->children[0]->getBitvectorSize();
-      this->eval       = (this->children[1]->evaluate() >= this->size) ? triton::uint512(0) : (this->children[0]->evaluate() >> static_cast<triton::uint32>(this->children[1]->evaluate()));
+      this->eval       = (amount >= this->size) ? triton::uint512(0) : (this->children[0]->evaluate() >> static_cast<triton::uint32>(amount));
       this->level      = 1;
       this->symbolized = false;
 
@@ -1067,12 +1067,11 @@ namespace triton {
       if (this->children[0]->isArray())
         throw triton::exceptions::Ast("BvrolNode::init(): Cannot take an array as argument.");
 
-      rot   = triton::ast::getInteger<triton::uint32>(this->children[1]);
       value = this->children[0]->evaluate();
 
       /* Init attributes */
       this->size       = this->children[0]->getBitvectorSize();
-      rot             %= this->size;
+      rot              = static_cast<triton::uint32>(triton::ast::getInteger<triton::uint512>(this->children[1]) % this->size);
       this->eval       = (((value << rot) | (value >> (this->size - rot))) & this->getBitvectorMask());
       this->level      = 1;
       this->symbolized = false;
@@ -1129,12 +1128,11 @@ namespace triton {
       if (this->children[0]->isArray())
         throw triton::exceptions::Ast("BvrorNode::init(): Cannot take an array as argument.");
 
-      rot   = triton::ast::getInteger<triton::uint32>(this->children[1]);
       value = this->children[0]->evaluate();
 
       /* Init attributes */
       this->size       = this->children[0]->getBitvectorSize();
-      rot             %= this->size;
+      rot              = static_cast<triton::uint32>(triton::ast::getInteger<triton::uint512>(this->children[1]) % this->size);
       this->eval       = (((value >> rot) | (value << (this->size - rot))) & this->getBitvectorMask());
       this->level      = 1;
       this->symbolized = false;
@@ -1377,8 +1375,9 @@ namespace triton {
         throw triton::exceptions::Ast("BvshlNode::init(): Cannot take an array as argument.");
 
       /* Init attributes */
+      const triton::uint512 amount = this->children[1]->evaluate();
       this->size       = this->children[0]->getBitvectorSize();
-      this->eval       = (this->children[1]->evaluate() >= this->size) ? triton::uint512(0) : ((this->children[0]->evaluate() << static_cast<triton::uint32>(this->children[1]->evaluate())) & this->getBitvectorMask());
+      this->eval       = (amount >= this->size) ? triton::uint512(0) : ((this->children[0]->evaluate() << static_cast<triton::uint32>(amount)) & this->getBitvectorMask());
       this->level      = 1;
       this->symbolized = false;
 

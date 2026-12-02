@@ -895,3 +895,12 @@ class TestAstEval(unittest.TestCase):
             self.assertEqual(ast.bvashr(ast.bv(1, 64), ast.bv(amount, 64)).evaluate(), 0, amount)
         self.assertEqual(ast.bvshl(ast.bv(1, 64), ast.bv(63, 64)).evaluate(), 2**63)
         self.assertEqual(ast.bvlshr(ast.bv(2**63, 64), ast.bv(63, 64)).evaluate(), 1)
+
+    def test_rotation_amount_wider_than_32_bits(self):
+        """Check that rotation amounts are reduced modulo the width before truncation."""
+        ast = self.astCtxt
+        for width, amount in [(33, 2**32), (33, 2**32 + 5), (40, 2**33), (40, 2**40 - 1), (64, 2**32 + 3)]:
+            expected_left = (1 << (amount % width)) % (1 << width)
+            expected_right = (1 << ((width - amount % width) % width))
+            self.assertEqual(ast.bvrol(ast.bv(1, width), ast.bv(amount % (1 << width), width)).evaluate(), expected_left, (width, amount))
+            self.assertEqual(ast.bvror(ast.bv(1, width), ast.bv(amount % (1 << width), width)).evaluate(), expected_right, (width, amount))
