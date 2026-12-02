@@ -883,3 +883,15 @@ class TestAstEval(unittest.TestCase):
         self.ctx.setConcreteVariableValue(self.sv1, 10)
         trv = final_node.evaluate()
         self.assertEqual(trv, 12)
+
+    def test_shift_amount_wider_than_32_bits(self):
+        """Check that shift amounts at or above the bit width saturate."""
+        ast = self.astCtxt
+        full = 2**64 - 1
+        for amount in [64, 2**32 - 1, 2**32, 2**32 + 1, 2**32 + 63, 2**63, full]:
+            self.assertEqual(ast.bvshl(ast.bv(1, 64), ast.bv(amount, 64)).evaluate(), 0, amount)
+            self.assertEqual(ast.bvlshr(ast.bv(full, 64), ast.bv(amount, 64)).evaluate(), 0, amount)
+            self.assertEqual(ast.bvashr(ast.bv(2**63, 64), ast.bv(amount, 64)).evaluate(), full, amount)
+            self.assertEqual(ast.bvashr(ast.bv(1, 64), ast.bv(amount, 64)).evaluate(), 0, amount)
+        self.assertEqual(ast.bvshl(ast.bv(1, 64), ast.bv(63, 64)).evaluate(), 2**63)
+        self.assertEqual(ast.bvlshr(ast.bv(2**63, 64), ast.bv(63, 64)).evaluate(), 1)
