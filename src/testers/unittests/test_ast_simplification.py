@@ -771,6 +771,117 @@ class TestAstSimplificationLLVM(unittest.TestCase):
                 self.assertEqual(self.ctx.simplify(node, llvm=True).evaluate(), expected, width)
         return
 
+    def test_shift_amount_at_or_above_width(self):
+        if VERSION.LLVM_INTERFACE is True:
+            for width in [8, 32, 100]:
+                symbolic = self.ctx.newSymbolicVariable(128, 'x%d' % width)
+                full_value = 2**127 + 0x123456789abcdef0123456789
+                operand = self.ast.extract(width - 1, 0, self.ast.variable(symbolic))
+                self.ctx.setConcreteVariableValue(symbolic, full_value)
+                value = full_value & (2**width - 1)
+                signed = value - 2**width if value >> (width - 1) else value
+                for amount in [0, 1, width - 1, width, width + 1, 2**width - 1]:
+                    amount_node = self.ast.bv(amount, width)
+                    expected_shl = (value << amount) & (2**width - 1) if amount < width else 0
+                    expected_lshr = value >> amount if amount < width else 0
+                    expected_ashr = (signed >> min(amount, width - 1)) & (2**width - 1)
+                    self.assertEqual(self.ctx.simplify(self.ast.bvshl(operand, amount_node), llvm=True).evaluate(), expected_shl, (width, amount))
+                    self.assertEqual(self.ctx.simplify(self.ast.bvlshr(operand, amount_node), llvm=True).evaluate(), expected_lshr, (width, amount))
+                    self.assertEqual(self.ctx.simplify(self.ast.bvashr(operand, amount_node), llvm=True).evaluate(), expected_ashr, (width, amount))
+        return
+
+    def test_arithmetic_shift_by_symbolic_amount(self):
+        if VERSION.LLVM_INTERFACE is True:
+            value_variable = self.ctx.newSymbolicVariable(128, 'value')
+            amount_variable = self.ctx.newSymbolicVariable(128, 'amount')
+            full_value = 2**127 + 0x123456789abcdef0123456789
+            for width in [8, 32, 100]:
+                mask = 2**width - 1
+                value = full_value & mask
+                signed = value - 2**width if value >> (width - 1) else value
+                value_node = self.ast.extract(width - 1, 0, self.ast.variable(value_variable))
+                amount_node = self.ast.extract(width - 1, 0, self.ast.variable(amount_variable))
+                simplified = self.ctx.simplify(self.ast.bvashr(value_node, amount_node), llvm=True)
+                self.ctx.setConcreteVariableValue(value_variable, full_value)
+                for amount in [0, 1, width - 1, width, width + 1, 2**(width - 1) + 5, mask]:
+                    self.ctx.setConcreteVariableValue(amount_variable, amount)
+                    expected = (signed >> min(amount, width - 1)) & mask
+                    self.assertEqual(simplified.evaluate(), expected, (width, amount))
+        return
+
+    def test_signed_minimum_and_maximum_lifted_from_llvm(self):
+        if VERSION.LLVM_INTERFACE is True:
+            first = self.ctx.newSymbolicVariable(32, 'first')
+            second = self.ctx.newSymbolicVariable(32, 'second')
+            first_node = self.ast.variable(first)
+            second_node = self.ast.variable(second)
+            minimum = self.ast.ite(self.ast.bvslt(first_node, second_node), first_node, second_node)
+            maximum = self.ast.ite(self.ast.bvsgt(first_node, second_node), first_node, second_node)
+            simplified_minimum = self.ctx.simplify(minimum, llvm=True)
+            simplified_maximum = self.ctx.simplify(maximum, llvm=True)
+            for first_value, second_value in [(1, 2), (2, 1), (0xffffffff, 1), (1, 0xffffffff), (0x80000000, 0x7fffffff), (0xffffffff, 0xfffffffe)]:
+                self.ctx.setConcreteVariableValue(first, first_value)
+                self.ctx.setConcreteVariableValue(second, second_value)
+                self.assertEqual(simplified_minimum.evaluate(), minimum.evaluate(), (first_value, second_value))
+                self.assertEqual(simplified_maximum.evaluate(), maximum.evaluate(), (first_value, second_value))
+        return
+
+    def test_unsupported_llvm_intrinsic_raises(self):
+        if VERSION.LLVM_INTERFACE is True:
+            variable = self.ctx.newSymbolicVariable(8, 'x')
+            node = self.ast.bvrol(self.ast.extract(1, 0, self.ast.variable(variable)), self.ast.bv(1, 2))
+            with self.assertRaises(TypeError):
+                self.ctx.simplify(node, llvm=True)
+        return
+
+    def test_simplify_guarded_shifts_matches_evaluation(self):
+        if VERSION.LLVM_INTERFACE is True:
+            wide = self.ctx.newSymbolicVariable(128, 'wide')
+            other = self.ctx.newSymbolicVariable(128, 'other')
+            wide_node = self.ast.variable(wide)
+            other_node = self.ast.variable(other)
+            value = self.ast.extract(31, 0, wide_node)
+            amount = self.ast.extract(31, 0, other_node)
+            nodes = [
+                self.ast.bvashr(value, self.ast.bvnot(amount)),
+                self.ast.bvashr(value, amount),
+                self.ast.bvshl(value, amount),
+                self.ast.bvlshr(value, amount),
+                self.ast.ite(self.ast.equal(self.ast.bvshl(value, amount), self.ast.bv(0, 32)), self.ast.bv(1, 8), self.ast.bv(2, 8)),
+                self.ast.bvshl(self.ast.extract(5, 5, wide_node), self.ast.extract(3, 3, other_node)),
+            ]
+            seven_bit_amount = self.ast.bvurem(self.ast.bvand(self.ast.extract(7, 1, other_node), self.ast.bv(7, 7)), self.ast.bv(7, 7))
+            seven_bit_rotation = self.ast.bvor(
+                self.ast.bvlshr(self.ast.bv(127, 7), seven_bit_amount),
+                self.ast.bvshl(self.ast.bv(127, 7), self.ast.bvsub(self.ast.bv(7, 7), seven_bit_amount)))
+            nodes.append(self.ast.bvxor(seven_bit_rotation, self.ast.bvnot(self.ast.extract(11, 5, wide_node))))
+            simplified = [self.ctx.simplify(node, llvm=True) for node in nodes]
+            for wide_value in [0, 2**127 + 0x123456789abcdef0123456789, 2**128 - 1]:
+                for other_value in [0, 1, 31, 32, 33, 2**31 + 5, 2**128 - 1]:
+                    self.ctx.setConcreteVariableValue(wide, wide_value)
+                    self.ctx.setConcreteVariableValue(other, other_value)
+                    for index, node in enumerate(nodes):
+                        self.assertEqual(simplified[index].evaluate(), node.evaluate(), (index, wide_value, other_value))
+        return
+
+    def test_rotation_lifted_from_llvm_funnel_shift(self):
+        if VERSION.LLVM_INTERFACE is True:
+            symbolic = self.ctx.newSymbolicVariable(128, 'x')
+            full_value = 2**127 + 0x123456789abcdef0123456789
+            for width in [8, 32, 64]:
+                mask = 2**width - 1
+                operand = self.ast.extract(width - 1, 0, self.ast.variable(symbolic))
+                self.ctx.setConcreteVariableValue(symbolic, full_value)
+                value = full_value & mask
+                for amount in [1, 3, width - 1]:
+                    rotated_left = ((value << amount) | (value >> (width - amount))) & mask
+                    rotated_right = ((value >> amount) | (value << (width - amount))) & mask
+                    simplified_left = self.ctx.simplify(self.ast.bvrol(operand, self.ast.bv(amount, width)), llvm=True)
+                    simplified_right = self.ctx.simplify(self.ast.bvror(operand, self.ast.bv(amount, width)), llvm=True)
+                    self.assertEqual(simplified_left.evaluate(), rotated_left, (width, amount))
+                    self.assertEqual(simplified_right.evaluate(), rotated_right, (width, amount))
+        return
+
     def test_rotation_amount_multiple_of_width(self):
         if VERSION.LLVM_INTERFACE is True:
             symbolic = self.ctx.newSymbolicVariable(128, 'x')

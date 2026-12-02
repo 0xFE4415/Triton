@@ -44,6 +44,26 @@ namespace triton {
             }
             return node;
           }
+          else if (call->getCalledFunction()->getName().find("llvm.umin.i") != std::string::npos) {
+            auto lhs = this->do_convert(call->getArgOperand(0));
+            auto rhs = this->do_convert(call->getArgOperand(1));
+            return this->actx->ite(this->actx->bvule(lhs, rhs), lhs, rhs);
+          }
+          else if (call->getCalledFunction()->getName().find("llvm.umax.i") != std::string::npos) {
+            auto lhs = this->do_convert(call->getArgOperand(0));
+            auto rhs = this->do_convert(call->getArgOperand(1));
+            return this->actx->ite(this->actx->bvuge(lhs, rhs), lhs, rhs);
+          }
+          else if (call->getCalledFunction()->getName().find("llvm.smin.i") != std::string::npos) {
+            auto lhs = this->do_convert(call->getArgOperand(0));
+            auto rhs = this->do_convert(call->getArgOperand(1));
+            return this->actx->ite(this->actx->bvsle(lhs, rhs), lhs, rhs);
+          }
+          else if (call->getCalledFunction()->getName().find("llvm.smax.i") != std::string::npos) {
+            auto lhs = this->do_convert(call->getArgOperand(0));
+            auto rhs = this->do_convert(call->getArgOperand(1));
+            return this->actx->ite(this->actx->bvsge(lhs, rhs), lhs, rhs);
+          }
           else if (call->getCalledFunction()->getName().find("llvm.fshl.i") != std::string::npos) {
             // (X << (Z % BW)) | (Y >> (BW - (Z % BW)))
             // https://llvm.org/docs/LangRef.html#llvm-fshl-intrinsic
@@ -109,6 +129,9 @@ namespace triton {
             throw triton::exceptions::AstLifting("LLVMToTriton::do_convert(): ICmpInst not supported");
           }
 
+          case llvm::Instruction::Freeze:
+            return this->do_convert(instruction->getOperand(0));
+
           case llvm::Instruction::LShr: {
             auto LHS = this->do_convert(instruction->getOperand(0));
             auto RHS = this->do_convert(instruction->getOperand(1));
@@ -173,6 +196,13 @@ namespace triton {
              */
             if (nif->isLogical() == false) {
               nif = this->actx->equal(nif, this->actx->bvtrue());
+            }
+
+            if (nthen->isLogical() != nelse->isLogical()) {
+              if (nthen->isLogical() == false)
+                nthen = this->actx->equal(nthen, this->actx->bvtrue());
+              if (nelse->isLogical() == false)
+                nelse = this->actx->equal(nelse, this->actx->bvtrue());
             }
 
             return this->actx->ite(nif, nthen, nelse);
@@ -271,8 +301,11 @@ namespace triton {
 
       /* Otherwise, create a new one */
       SharedAbstractNode node;
-      if (this->ctx == nullptr)
+      if (this->ctx == nullptr) {
         node = this->actx->getVariableNode(name);
+        if (node == nullptr)
+          throw triton::exceptions::AstLifting("LLVMToTriton::var(): Unknown variable or unsupported LLVM call: " + name);
+      }
       else
         node = this->actx->variable(this->ctx->newSymbolicVariable(varSize, name));
 

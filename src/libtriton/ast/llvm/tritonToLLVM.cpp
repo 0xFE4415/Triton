@@ -181,11 +181,19 @@ namespace triton {
         case triton::ast::BVAND_NODE:
           return this->llvmIR.CreateAnd(children[0], children[1]);
 
-        case triton::ast::BVASHR_NODE:
-          return this->llvmIR.CreateAShr(children[0], children[1]);
+        // SMT-LIB defines shifts by an amount >= size (0, or the sign for ashr), LLVM makes them poison: guard each one
+        case triton::ast::BVASHR_NODE: {
+          auto* type     = children[0]->getType();
+          auto* overflow = this->llvmIR.CreateICmpUGE(children[1], llvm::ConstantInt::get(type, node->getBitvectorSize()));
+          auto* sign     = this->llvmIR.CreateAShr(children[0], llvm::ConstantInt::get(type, node->getBitvectorSize() - 1));
+          return this->llvmIR.CreateSelect(overflow, sign, this->llvmIR.CreateAShr(children[0], children[1]));
+        }
 
-        case triton::ast::BVLSHR_NODE:
-          return this->llvmIR.CreateLShr(children[0], children[1]);
+        case triton::ast::BVLSHR_NODE: {
+          auto* type     = children[0]->getType();
+          auto* overflow = this->llvmIR.CreateICmpUGE(children[1], llvm::ConstantInt::get(type, node->getBitvectorSize()));
+          return this->llvmIR.CreateSelect(overflow, llvm::ConstantInt::get(type, 0), this->llvmIR.CreateLShr(children[0], children[1]));
+        }
 
         case triton::ast::BVMUL_NODE:
           return this->llvmIR.CreateMul(children[0], children[1]);
@@ -232,8 +240,11 @@ namespace triton {
         case triton::ast::BVSGT_NODE:
           return this->llvmIR.CreateICmpSGT(children[0], children[1]);
 
-        case triton::ast::BVSHL_NODE:
-          return this->llvmIR.CreateShl(children[0], children[1]);
+        case triton::ast::BVSHL_NODE: {
+          auto* type     = children[0]->getType();
+          auto* overflow = this->llvmIR.CreateICmpUGE(children[1], llvm::ConstantInt::get(type, node->getBitvectorSize()));
+          return this->llvmIR.CreateSelect(overflow, llvm::ConstantInt::get(type, 0), this->llvmIR.CreateShl(children[0], children[1]));
+        }
 
         case triton::ast::BVSLE_NODE:
           return this->llvmIR.CreateICmpSLE(children[0], children[1]);
