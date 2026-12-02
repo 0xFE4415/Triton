@@ -402,8 +402,8 @@ namespace triton {
         auto size        = expr->getBitvectorSize();
         auto bvsize      = this->bv(size, size);
         const auto& node = this->bvor(
-                             this->bvshl(expr, this->bvsmod(rot, bvsize)),
-                             this->bvlshr(expr, this->bvsub(bvsize, this->bvsmod(rot, bvsize)))
+                             this->bvshl(expr, this->bvurem(rot, bvsize)),
+                             this->bvlshr(expr, this->bvsub(bvsize, this->bvurem(rot, bvsize)))
                            );
         return node;
       }
@@ -452,8 +452,8 @@ namespace triton {
         auto size        = expr->getBitvectorSize();
         auto bvsize      = this->bv(size, size);
         const auto& node = this->bvor(
-                             this->bvlshr(expr, this->bvsmod(rot, bvsize)),
-                             this->bvshl(expr, this->bvsub(bvsize, this->bvsmod(rot, bvsize)))
+                             this->bvlshr(expr, this->bvurem(rot, bvsize)),
+                             this->bvshl(expr, this->bvsub(bvsize, this->bvurem(rot, bvsize)))
                            );
         return node;
       }

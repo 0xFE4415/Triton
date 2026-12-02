@@ -440,6 +440,29 @@ class TestAstConversion(unittest.TestCase):
             self.ctx.setSolver(SOLVER.BITWUZLA)
             self.do_test_rotation_amount_wider_than_32_bits()
 
+    def test_symbolized_rotation_amount_is_unsigned(self):
+        self.ctx.setMode(MODE.SYMBOLIZE_INDEX_ROTATION, True)
+        use_solver = 'Z3' in dir(SOLVER)
+        if use_solver:
+            self.ctx.setSolver(SOLVER.Z3)
+        width = 100
+        value = 0x123456789abcdef0123456789 & (2 ** width - 1)
+        amount_variable = self.ctx.newSymbolicVariable(width, 'amount')
+        amount_node = self.astCtxt.variable(amount_variable)
+        node_left = self.astCtxt.bvrol(self.astCtxt.bv(value, width), amount_node)
+        node_right = self.astCtxt.bvror(self.astCtxt.bv(value, width), amount_node)
+        for amount in [0, 5, 100, 2 ** 99, 2 ** 99 + 5, 2 ** width - 1]:
+            shift = amount % width
+            rotated_left = ((value << shift) | (value >> (width - shift))) & (2 ** width - 1)
+            rotated_right = ((value >> shift) | (value << (width - shift))) & (2 ** width - 1)
+            self.ctx.setConcreteVariableValue(amount_variable, amount)
+            self.assertEqual(node_left.evaluate(), rotated_left, amount)
+            self.assertEqual(node_right.evaluate(), rotated_right, amount)
+            if use_solver:
+                self.assertEqual(self.ctx.evaluateAstViaSolver(node_left), rotated_left, amount)
+                self.assertEqual(self.ctx.evaluateAstViaSolver(node_right), rotated_right, amount)
+        self.ctx.setMode(MODE.SYMBOLIZE_INDEX_ROTATION, False)
+
     def test_fuzz_z3(self):
         if 'Z3' in dir(SOLVER):
             self.ctx.setSolver(SOLVER.Z3)
