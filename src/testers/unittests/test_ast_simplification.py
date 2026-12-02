@@ -740,3 +740,19 @@ class TestAstSimplificationLLVM(unittest.TestCase):
             r = str(o) == "(bvxor y x)" or str(o) == "(bvxor x y)"
             self.assertTrue(r)
         return
+
+    def test_rotation_amount_wider_than_64_bits(self):
+        if VERSION.LLVM_INTERFACE is True:
+            symbolic = self.ctx.newSymbolicVariable(128, 'x')
+            value = 2**127 + 0x123456789abcdef0123456789
+            operand = self.ast.extract(99, 0, self.ast.variable(symbolic))
+            self.ctx.setConcreteVariableValue(symbolic, value)
+            masked = value & (2**100 - 1)
+            for amount in [2**64 + 5, 2**64, 2**70 + 1]:
+                shift = amount % 100
+                rotated_left = ((masked << shift) | (masked >> (100 - shift))) & (2**100 - 1)
+                rotated_right = ((masked >> shift) | (masked << (100 - shift))) & (2**100 - 1)
+                node_left = self.ast.bvrol(operand, self.ast.bv(amount % 2**100, 100))
+                node_right = self.ast.bvror(operand, self.ast.bv(amount % 2**100, 100))
+                self.assertEqual(self.ctx.simplify(node_left, llvm=True).evaluate(), rotated_left, amount)
+                self.assertEqual(self.ctx.simplify(node_right, llvm=True).evaluate(), rotated_right, amount)

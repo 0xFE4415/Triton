@@ -207,15 +207,15 @@ namespace triton {
 
         // bvrol(expr, rot) = ((expr << (rot % size)) | (expr >> (size - (rot % size))))
         case triton::ast::BVROL_NODE: {
-          auto rot  = triton::ast::getInteger<triton::uint64>(node->getChildren()[1]);
           auto size = node->getBitvectorSize();
+          auto rot  = static_cast<triton::uint64>(triton::ast::getInteger<triton::uint512>(node->getChildren()[1]) % size);
           return this->llvmIR.CreateOr(this->llvmIR.CreateShl(children[0], rot % size), this->llvmIR.CreateLShr(children[0], (size - (rot % size))));
         }
 
         // bvror(expr, rot) = ((expr >> (rot % size)) | (expr << (size - (rot % size))))
         case triton::ast::BVROR_NODE: {
-          auto rot  = triton::ast::getInteger<triton::uint64>(node->getChildren()[1]);
           auto size = node->getBitvectorSize();
+          auto rot  = static_cast<triton::uint64>(triton::ast::getInteger<triton::uint512>(node->getChildren()[1]) % size);
           return this->llvmIR.CreateOr(this->llvmIR.CreateLShr(children[0], rot % size), this->llvmIR.CreateShl(children[0], (size - (rot % size))));
         }
 

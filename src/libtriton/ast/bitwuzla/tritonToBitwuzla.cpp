@@ -121,13 +121,13 @@ namespace triton {
 
         case BVROL_NODE: {
           auto childNodes = node->getChildren();
-          auto idx = triton::ast::getInteger<triton::usize>(childNodes[1]);
+          auto idx = static_cast<triton::usize>(triton::ast::getInteger<triton::uint512>(childNodes[1]) % node->getBitvectorSize());
           return bitwuzla_mk_term1_indexed1(tm, BITWUZLA_KIND_BV_ROLI, children[0], idx);
         }
 
         case BVROR_NODE: {
           auto childNodes = node->getChildren();
-          auto idx = triton::ast::getInteger<triton::usize>(childNodes[1]);
+          auto idx = static_cast<triton::usize>(triton::ast::getInteger<triton::uint512>(childNodes[1]) % node->getBitvectorSize());
           return bitwuzla_mk_term1_indexed1(tm, BITWUZLA_KIND_BV_RORI, children[0], idx);
         }
 

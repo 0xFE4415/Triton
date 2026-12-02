@@ -417,6 +417,29 @@ class TestAstConversion(unittest.TestCase):
                 self.ctx.setConcreteVariableValue(self.sv2, cv2)
                 self.assertEqual(n.evaluate(), self.ctx.evaluateAstViaSolver(n))
 
+    def do_test_rotation_amount_wider_than_32_bits(self):
+        for width in [33, 40, 100]:
+            value = 0x123456789abcdef0123456789 & (2 ** width - 1)
+            for amount in [2 ** 32, 2 ** 32 + 5, 2 ** 33 - 1, 2 ** 64 + 5, 2 ** 70 + 1, 2 ** width - 1]:
+                literal = amount % (2 ** width)
+                shift = literal % width
+                rotated_left = ((value << shift) | (value >> (width - shift))) & (2 ** width - 1)
+                rotated_right = ((value >> shift) | (value << (width - shift))) & (2 ** width - 1)
+                node_left = self.astCtxt.bvrol(self.astCtxt.bv(value, width), self.astCtxt.bv(literal, width))
+                node_right = self.astCtxt.bvror(self.astCtxt.bv(value, width), self.astCtxt.bv(literal, width))
+                self.assertEqual(self.ctx.evaluateAstViaSolver(node_left), rotated_left, (width, amount))
+                self.assertEqual(self.ctx.evaluateAstViaSolver(node_right), rotated_right, (width, amount))
+
+    def test_rotation_amount_wider_than_32_bits_z3(self):
+        if 'Z3' in dir(SOLVER):
+            self.ctx.setSolver(SOLVER.Z3)
+            self.do_test_rotation_amount_wider_than_32_bits()
+
+    def test_rotation_amount_wider_than_32_bits_bitwuzla(self):
+        if 'BITWUZLA' in dir(SOLVER):
+            self.ctx.setSolver(SOLVER.BITWUZLA)
+            self.do_test_rotation_amount_wider_than_32_bits()
+
     def test_fuzz_z3(self):
         if 'Z3' in dir(SOLVER):
             self.ctx.setSolver(SOLVER.Z3)
