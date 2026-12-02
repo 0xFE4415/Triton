@@ -790,6 +790,32 @@ class TestAstSimplificationLLVM(unittest.TestCase):
                     self.assertEqual(self.ctx.simplify(self.ast.bvashr(operand, amount_node), llvm=True).evaluate(), expected_ashr, (width, amount))
         return
 
+    def test_symbolized_rotation_lifted_from_llvm(self):
+        if VERSION.LLVM_INTERFACE is True:
+            self.ctx.setMode(MODE.SYMBOLIZE_INDEX_ROTATION, True)
+            value_variable = self.ctx.newSymbolicVariable(128, 'value')
+            amount_variable = self.ctx.newSymbolicVariable(128, 'amount')
+            full_value = 2**127 + 0x123456789abcdef0123456789
+            for width in [8, 32, 100]:
+                mask = 2**width - 1
+                value_node = self.ast.extract(width - 1, 0, self.ast.variable(value_variable))
+                amount_node = self.ast.extract(width - 1, 0, self.ast.variable(amount_variable))
+                node_left = self.ast.bvrol(value_node, amount_node)
+                node_right = self.ast.bvror(value_node, amount_node)
+                value = full_value & mask
+                self.ctx.setConcreteVariableValue(value_variable, full_value)
+                for amount in [0, 1, width - 1, width, width + 1, 9, 2**(width - 1) + 5, mask]:
+                    amount_literal = amount & mask
+                    self.ctx.setConcreteVariableValue(amount_variable, amount_literal)
+                    shift = amount_literal % width
+                    rotated_left = ((value << shift) | (value >> (width - shift))) & mask
+                    rotated_right = ((value >> shift) | (value << (width - shift))) & mask
+                    simplified_left = self.ctx.simplify(node_left, llvm=True)
+                    simplified_right = self.ctx.simplify(node_right, llvm=True)
+                    self.assertEqual(simplified_left.evaluate(), rotated_left, (width, amount))
+                    self.assertEqual(simplified_right.evaluate(), rotated_right, (width, amount))
+        return
+
     def test_arithmetic_shift_by_symbolic_amount(self):
         if VERSION.LLVM_INTERFACE is True:
             value_variable = self.ctx.newSymbolicVariable(128, 'value')
