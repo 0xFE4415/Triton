@@ -64,18 +64,20 @@ namespace triton {
             auto rhs = this->do_convert(call->getArgOperand(1));
             return this->actx->ite(this->actx->bvsge(lhs, rhs), lhs, rhs);
           }
-          else if (call->getCalledFunction()->getName().find("llvm.fshl.i") != std::string::npos) {
-            // (X << (Z % BW)) | (Y >> (BW - (Z % BW)))
+          else if (call->getIntrinsicID() == llvm::Intrinsic::fshl || call->getIntrinsicID() == llvm::Intrinsic::fshr) {
+            // fshl: (X << (Z % BW)) | (Y >> (BW - (Z % BW)))
+            // fshr: (X << (BW - (Z % BW))) | (Y >> (Z % BW))
             // https://llvm.org/docs/LangRef.html#llvm-fshl-intrinsic
             auto x  = this->do_convert(call->getArgOperand(0));
             auto y  = this->do_convert(call->getArgOperand(1));
             auto z  = this->do_convert(call->getArgOperand(2));
             auto bw = this->actx->bv(x->getBitvectorSize(), x->getBitvectorSize());
+            auto zr = this->actx->bvurem(z, bw);
 
-            auto LHS = this->actx->bvshl(x, z);
-            auto RHS = this->actx->bvlshr(y, this->actx->bvsub(bw, z));
+            if (call->getIntrinsicID() == llvm::Intrinsic::fshl)
+              return this->actx->bvor(this->actx->bvshl(x, zr), this->actx->bvlshr(y, this->actx->bvsub(bw, zr)));
 
-            return this->actx->bvor(LHS, RHS);
+            return this->actx->bvor(this->actx->bvshl(x, this->actx->bvsub(bw, zr)), this->actx->bvlshr(y, zr));
           }
           /* We symbolize the return of call */
           return this->var(instruction->getName().str(), instruction->getType()->getScalarSizeInBits());

@@ -890,6 +890,47 @@ class TestAstSimplificationLLVM(unittest.TestCase):
                         self.assertEqual(simplified[index].evaluate(), node.evaluate(), (index, wide_value, other_value))
         return
 
+    def test_funnel_shift_with_distinct_operands(self):
+        if VERSION.LLVM_INTERFACE is True:
+            high = self.ctx.newSymbolicVariable(32, 'high')
+            low = self.ctx.newSymbolicVariable(32, 'low')
+            node = self.ast.bvor(
+                self.ast.bvshl(self.ast.variable(high), self.ast.bv(5, 32)),
+                self.ast.bvlshr(self.ast.variable(low), self.ast.bv(27, 32)))
+            simplified = self.ctx.simplify(node, llvm=True)
+            for high_value, low_value in [(0x12345678, 0x9abcdef0), (0xffffffff, 0), (0, 0xffffffff)]:
+                self.ctx.setConcreteVariableValue(high, high_value)
+                self.ctx.setConcreteVariableValue(low, low_value)
+                expected = ((high_value << 5) | (low_value >> 27)) & 0xffffffff
+                self.assertEqual(simplified.evaluate(), expected, (high_value, low_value))
+        return
+
+    def test_masked_rotation_by_symbolic_amount(self):
+        if VERSION.LLVM_INTERFACE is True:
+            value_variable = self.ctx.newSymbolicVariable(128, 'value')
+            amount_variable = self.ctx.newSymbolicVariable(128, 'amount')
+            full_value = 2**127 + 0x123456789abcdef0123456789
+            for width in [8, 32, 64]:
+                mask = 2**width - 1
+                value = full_value & mask
+                value_node = self.ast.extract(width - 1, 0, self.ast.variable(value_variable))
+                amount_node = self.ast.extract(width - 1, 0, self.ast.variable(amount_variable))
+                masked = self.ast.bvand(amount_node, self.ast.bv(width - 1, width))
+                negated = self.ast.bvand(self.ast.bvneg(amount_node), self.ast.bv(width - 1, width))
+                rotate_left = self.ast.bvor(self.ast.bvshl(value_node, masked), self.ast.bvlshr(value_node, negated))
+                rotate_right = self.ast.bvor(self.ast.bvlshr(value_node, masked), self.ast.bvshl(value_node, negated))
+                simplified_left = self.ctx.simplify(rotate_left, llvm=True)
+                simplified_right = self.ctx.simplify(rotate_right, llvm=True)
+                self.ctx.setConcreteVariableValue(value_variable, full_value)
+                for amount in [0, 1, width - 1, width, width + 1, 9, 2**(width - 1) + 5, mask]:
+                    self.ctx.setConcreteVariableValue(amount_variable, amount & mask)
+                    shift = (amount & mask) % width
+                    rotated_left = ((value << shift) | (value >> (width - shift))) & mask
+                    rotated_right = ((value >> shift) | (value << (width - shift))) & mask
+                    self.assertEqual(simplified_left.evaluate(), rotated_left, (width, amount))
+                    self.assertEqual(simplified_right.evaluate(), rotated_right, (width, amount))
+        return
+
     def test_rotation_lifted_from_llvm_funnel_shift(self):
         if VERSION.LLVM_INTERFACE is True:
             symbolic = self.ctx.newSymbolicVariable(128, 'x')
