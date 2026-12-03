@@ -968,6 +968,30 @@ class TestAstSimplificationLLVM(unittest.TestCase):
                     self.assertEqual(self.ctx.evaluateAstViaSolver(simplified), node.evaluate(), (x_value, y_value))
         return
 
+    def test_mixed_logical_and_bitvector_operations_accepted_by_solvers(self):
+        if VERSION.LLVM_INTERFACE is True and 'Z3' in dir(SOLVER):
+            self.ctx.setSolver(SOLVER.Z3)
+            x_variable = self.ctx.newSymbolicVariable(8, 'x')
+            y_variable = self.ctx.newSymbolicVariable(8, 'y')
+            x_node = self.ast.variable(x_variable)
+            y_node = self.ast.variable(y_variable)
+            compared = self.ast.ite(self.ast.equal(x_node, self.ast.bv(5, 8)), self.ast.bv(1, 1), self.ast.bv(0, 1))
+            low_bit = self.ast.extract(0, 0, y_node)
+            nodes = [
+                self.ast.zx(7, self.ast.bvand(compared, low_bit)),
+                self.ast.zx(7, self.ast.bvor(compared, low_bit)),
+                self.ast.zx(7, self.ast.bvxor(compared, low_bit)),
+                self.ast.zx(7, self.ast.bvadd(compared, low_bit)),
+                self.ast.ite(self.ast.equal(compared, low_bit), self.ast.bv(1, 8), self.ast.bv(2, 8)),
+            ]
+            simplified = [self.ctx.simplify(node, llvm=True) for node in nodes]
+            for x_value, y_value in [(5, 1), (5, 0), (4, 1), (4, 0)]:
+                self.ctx.setConcreteVariableValue(x_variable, x_value)
+                self.ctx.setConcreteVariableValue(y_variable, y_value)
+                for index, node in enumerate(nodes):
+                    self.assertEqual(self.ctx.evaluateAstViaSolver(simplified[index]), node.evaluate(), (index, x_value, y_value))
+        return
+
     def test_division_and_remainder_by_zero_and_overflow(self):
         if VERSION.LLVM_INTERFACE is True:
             dividend_variable = self.ctx.newSymbolicVariable(128, 'dividend')

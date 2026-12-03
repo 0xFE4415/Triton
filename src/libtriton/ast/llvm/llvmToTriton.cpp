@@ -256,6 +256,7 @@ namespace triton {
             auto LHS = this->do_convert(instruction->getOperand(0));
             auto RHS = this->do_convert(instruction->getOperand(1));
             /* LLVM does not distinct a logical XOR of the bitwise XOR */
+            unifyLogicalOperands(this->actx, LHS, RHS);
             if (LHS->isLogical() && RHS->isLogical()) {
               return this->actx->ite(this->actx->lxor(LHS, RHS), this->actx->bvtrue(), this->actx->bvfalse());
             }
