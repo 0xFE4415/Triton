@@ -22,6 +22,22 @@
 #include <llvm/Passes/PassBuilder.h>
 
 
+namespace {
+
+  llvm::Value* nonZeroDivisor(llvm::IRBuilder<>& builder, llvm::Value* dividend, llvm::Value* divisor, bool isSigned) {
+    auto* type   = divisor->getType();
+    auto* unsafe = builder.CreateICmpEQ(divisor, llvm::ConstantInt::get(type, 0));
+    if (isSigned) {
+      auto* isMinimum = builder.CreateICmpEQ(dividend, llvm::ConstantInt::get(type, llvm::APInt::getSignedMinValue(type->getIntegerBitWidth())));
+      auto* isMinusOne = builder.CreateICmpEQ(divisor, llvm::Constant::getAllOnesValue(type));
+      unsafe = builder.CreateOr(unsafe, builder.CreateAnd(isMinimum, isMinusOne));
+    }
+    return builder.CreateSelect(unsafe, llvm::ConstantInt::get(type, 1), divisor);
+  }
+
+}
+
+
 namespace triton {
   namespace ast {
 
@@ -231,8 +247,15 @@ namespace triton {
           return this->llvmIR.CreateOr(this->llvmIR.CreateLShr(children[0], rot), this->llvmIR.CreateShl(children[0], (size - rot)));
         }
 
-        case triton::ast::BVSDIV_NODE:
-          return this->llvmIR.CreateSDiv(children[0], children[1]);
+        // SMT-LIB defines the division and remainder by zero and the signed overflow, LLVM makes them undefined behavior
+        case triton::ast::BVSDIV_NODE: {
+          auto* type     = children[0]->getType();
+          auto* byZero   = this->llvmIR.CreateICmpEQ(children[1], llvm::ConstantInt::get(type, 0));
+          auto* negative = this->llvmIR.CreateICmpSLT(children[0], llvm::ConstantInt::get(type, 0));
+          auto* quotient = this->llvmIR.CreateSDiv(children[0], nonZeroDivisor(this->llvmIR, children[0], children[1], true));
+          auto* zeroCase = this->llvmIR.CreateSelect(negative, llvm::ConstantInt::get(type, 1), llvm::Constant::getAllOnesValue(type));
+          return this->llvmIR.CreateSelect(byZero, zeroCase, quotient);
+        }
 
         case triton::ast::BVSGE_NODE:
           return this->llvmIR.CreateICmpSGE(children[0], children[1]);
@@ -258,14 +281,21 @@ namespace triton {
           return this->llvmIR.CreateSRem(this->llvmIR.CreateAdd(this->llvmIR.CreateSRem(LHS, RHS), RHS), RHS);
         }
 
-        case triton::ast::BVSREM_NODE:
-          return this->llvmIR.CreateSRem(children[0], children[1]);
+        case triton::ast::BVSREM_NODE: {
+          auto* byZero   = this->llvmIR.CreateICmpEQ(children[1], llvm::ConstantInt::get(children[1]->getType(), 0));
+          auto* remainder = this->llvmIR.CreateSRem(children[0], nonZeroDivisor(this->llvmIR, children[0], children[1], true));
+          return this->llvmIR.CreateSelect(byZero, children[0], remainder);
+        }
 
         case triton::ast::BVSUB_NODE:
           return this->llvmIR.CreateSub(children[0], children[1]);
 
-        case triton::ast::BVUDIV_NODE:
-          return this->llvmIR.CreateUDiv(children[0], children[1]);
+        case triton::ast::BVUDIV_NODE: {
+          auto* type     = children[0]->getType();
+          auto* byZero   = this->llvmIR.CreateICmpEQ(children[1], llvm::ConstantInt::get(type, 0));
+          auto* quotient = this->llvmIR.CreateUDiv(children[0], nonZeroDivisor(this->llvmIR, children[0], children[1], false));
+          return this->llvmIR.CreateSelect(byZero, llvm::Constant::getAllOnesValue(type), quotient);
+        }
 
         case triton::ast::BVUGE_NODE:
           return this->llvmIR.CreateICmpUGE(children[0], children[1]);
@@ -279,8 +309,11 @@ namespace triton {
         case triton::ast::BVULT_NODE:
           return this->llvmIR.CreateICmpULT(children[0], children[1]);
 
-        case triton::ast::BVUREM_NODE:
-          return this->llvmIR.CreateURem(children[0], children[1]);
+        case triton::ast::BVUREM_NODE: {
+          auto* byZero    = this->llvmIR.CreateICmpEQ(children[1], llvm::ConstantInt::get(children[1]->getType(), 0));
+          auto* remainder = this->llvmIR.CreateURem(children[0], nonZeroDivisor(this->llvmIR, children[0], children[1], false));
+          return this->llvmIR.CreateSelect(byZero, children[0], remainder);
+        }
 
         case triton::ast::BVXNOR_NODE:
           return this->llvmIR.CreateNot(this->llvmIR.CreateXor(children[0], children[1]));

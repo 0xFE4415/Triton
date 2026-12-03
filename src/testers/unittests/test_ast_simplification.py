@@ -968,6 +968,60 @@ class TestAstSimplificationLLVM(unittest.TestCase):
                     self.assertEqual(self.ctx.evaluateAstViaSolver(simplified), node.evaluate(), (x_value, y_value))
         return
 
+    def test_division_and_remainder_by_zero_and_overflow(self):
+        if VERSION.LLVM_INTERFACE is True:
+            dividend_variable = self.ctx.newSymbolicVariable(128, 'dividend')
+            divisor_variable = self.ctx.newSymbolicVariable(128, 'divisor')
+            for width in [8, 32, 100]:
+                mask = 2**width - 1
+                minimum = 2**(width - 1)
+                dividend_node = self.ast.extract(width - 1, 0, self.ast.variable(dividend_variable))
+                divisor_node = self.ast.extract(width - 1, 0, self.ast.variable(divisor_variable))
+                operations = [
+                    (self.ast.bvudiv, lambda value, divisor, signed_value, signed_divisor: value // divisor if divisor else mask),
+                    (self.ast.bvurem, lambda value, divisor, signed_value, signed_divisor: value % divisor if divisor else value),
+                    (self.ast.bvsdiv, lambda value, divisor, signed_value, signed_divisor: ((1 if signed_value < 0 else mask) if divisor == 0 else (abs(signed_value) // abs(signed_divisor) * (1 if (signed_value < 0) == (signed_divisor < 0) else -1))) & mask),
+                    (self.ast.bvsrem, lambda value, divisor, signed_value, signed_divisor: value if divisor == 0 else (signed_value - signed_divisor * (abs(signed_value) // abs(signed_divisor) * (1 if (signed_value < 0) == (signed_divisor < 0) else -1))) & mask),
+                ]
+                simplified = []
+                for operation, model in operations:
+                    simplified.append(self.ctx.simplify(operation(dividend_node, divisor_node), llvm=True))
+                    guarded = self.ast.ite(self.ast.bvult(dividend_node, self.ast.bv(5, width)), operation(dividend_node, self.ast.bv(0, width)), divisor_node)
+                    simplified.append(self.ctx.simplify(guarded, llvm=True))
+                for dividend in [0, 1, 5, 7, minimum, minimum - 1, mask, mask - 1]:
+                    for divisor in [0, 1, 3, minimum, mask, mask - 1]:
+                        self.ctx.setConcreteVariableValue(dividend_variable, dividend)
+                        self.ctx.setConcreteVariableValue(divisor_variable, divisor)
+                        if 'Z3' in dir(SOLVER):
+                            self.ctx.setSolver(SOLVER.Z3)
+                            for node in simplified:
+                                self.assertEqual(self.ctx.evaluateAstViaSolver(node), node.evaluate(), (width, dividend, divisor))
+                        signed_dividend = dividend - 2**width if dividend >= minimum else dividend
+                        signed_divisor = divisor - 2**width if divisor >= minimum else divisor
+                        for index, (operation, model) in enumerate(operations):
+                            expected = model(dividend, divisor, signed_dividend, signed_divisor)
+                            self.assertEqual(simplified[2 * index].evaluate(), expected, (operation.__name__, width, dividend, divisor))
+                            guarded_expected = model(dividend, 0, signed_dividend, 0) if dividend < 5 else divisor
+                            self.assertEqual(simplified[2 * index + 1].evaluate(), guarded_expected, ('guarded', operation.__name__, width, dividend, divisor))
+        return
+
+    def test_signed_division_by_minus_one_keeps_minimum(self):
+        if VERSION.LLVM_INTERFACE is True:
+            variable = self.ctx.newSymbolicVariable(128, 'x')
+            for width in [8, 16, 32]:
+                minimum = 2**(width - 1)
+                operand = self.ast.extract(width - 1, 0, self.ast.variable(variable))
+                quotient = self.ast.bvsdiv(operand, self.ast.bv(2**width - 1, width))
+                is_minimum = self.ast.ite(self.ast.equal(quotient, self.ast.bv(minimum, width)), self.ast.bv(1, 8), self.ast.bv(0, 8))
+                is_negative = self.ast.ite(self.ast.bvslt(quotient, self.ast.bv(0, width)), self.ast.bv(1, 8), self.ast.bv(0, 8))
+                simplified_minimum = self.ctx.simplify(is_minimum, llvm=True)
+                simplified_negative = self.ctx.simplify(is_negative, llvm=True)
+                for value in [minimum, minimum + 1, 0, 1, 2**width - 1]:
+                    self.ctx.setConcreteVariableValue(variable, value)
+                    self.assertEqual(simplified_minimum.evaluate(), is_minimum.evaluate(), (width, value))
+                    self.assertEqual(simplified_negative.evaluate(), is_negative.evaluate(), (width, value))
+        return
+
     def test_rotation_amount_multiple_of_width(self):
         if VERSION.LLVM_INTERFACE is True:
             symbolic = self.ctx.newSymbolicVariable(128, 'x')
