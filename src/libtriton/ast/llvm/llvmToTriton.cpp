@@ -22,6 +22,16 @@ namespace triton {
     }
 
 
+    static void unifyLogicalOperands(const triton::ast::SharedAstContext& actx, triton::ast::SharedAbstractNode& lhs, triton::ast::SharedAbstractNode& rhs) {
+      if (lhs->isLogical() == rhs->isLogical())
+        return;
+      if (lhs->isLogical() == false)
+        lhs = actx->equal(lhs, actx->bvtrue());
+      if (rhs->isLogical() == false)
+        rhs = actx->equal(rhs, actx->bvtrue());
+    }
+
+
     triton::ast::SharedAbstractNode LLVMToTriton::do_convert(llvm::Value* value) {
       llvm::Argument* argument       = llvm::dyn_cast_or_null<llvm::Argument>(value);
       llvm::CallInst* call           = llvm::dyn_cast_or_null<llvm::CallInst>(value);
@@ -101,6 +111,7 @@ namespace triton {
             auto LHS = this->do_convert(instruction->getOperand(0));
             auto RHS = this->do_convert(instruction->getOperand(1));
             /* LLVM does not distinct a logical AND of the bitwise AND */
+            unifyLogicalOperands(this->actx, LHS, RHS);
             if (LHS->isLogical() && RHS->isLogical()) {
               return this->actx->ite(this->actx->land(LHS, RHS), this->actx->bvtrue(), this->actx->bvfalse());
             }
@@ -150,6 +161,7 @@ namespace triton {
             auto LHS = this->do_convert(instruction->getOperand(0));
             auto RHS = this->do_convert(instruction->getOperand(1));
             /* LLVM does not distinct a logical OR of the bitwise OR */
+            unifyLogicalOperands(this->actx, LHS, RHS);
             if (LHS->isLogical() && RHS->isLogical()) {
               return this->actx->ite(this->actx->lor(LHS, RHS), this->actx->bvtrue(), this->actx->bvfalse());
             }

@@ -949,6 +949,25 @@ class TestAstSimplificationLLVM(unittest.TestCase):
                     self.assertEqual(simplified_right.evaluate(), rotated_right, (width, amount))
         return
 
+    def test_mixed_logical_and_bitvector_operands_lifted_from_llvm(self):
+        if VERSION.LLVM_INTERFACE is True:
+            x_variable = self.ctx.newSymbolicVariable(32, 'x')
+            y_variable = self.ctx.newSymbolicVariable(32, 'y')
+            x_node = self.ast.variable(x_variable)
+            y_node = self.ast.variable(y_variable)
+            condition = self.ast.lor([self.ast.equal(y_node, self.ast.bv(0, 32)), self.ast.land([self.ast.equal(x_node, self.ast.bv(2**31, 32)), self.ast.equal(y_node, self.ast.bv(2**32 - 1, 32))])])
+            node = self.ast.ite(condition, self.ast.bv(1, 32), y_node)
+            simplified = self.ctx.simplify(node, llvm=True)
+            if 'Z3' in dir(SOLVER):
+                self.ctx.setSolver(SOLVER.Z3)
+            for x_value, y_value in [(0, 0), (2**31, 2**32 - 1), (2**31, 3), (5, 2**32 - 1), (5, 7)]:
+                self.ctx.setConcreteVariableValue(x_variable, x_value)
+                self.ctx.setConcreteVariableValue(y_variable, y_value)
+                self.assertEqual(simplified.evaluate(), node.evaluate(), (x_value, y_value))
+                if 'Z3' in dir(SOLVER):
+                    self.assertEqual(self.ctx.evaluateAstViaSolver(simplified), node.evaluate(), (x_value, y_value))
+        return
+
     def test_rotation_amount_multiple_of_width(self):
         if VERSION.LLVM_INTERFACE is True:
             symbolic = self.ctx.newSymbolicVariable(128, 'x')
