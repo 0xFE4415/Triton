@@ -1022,6 +1022,30 @@ class TestAstSimplificationLLVM(unittest.TestCase):
                     self.assertEqual(simplified_negative.evaluate(), is_negative.evaluate(), (width, value))
         return
 
+    def test_signed_modulo_by_zero_and_sign_of_divisor(self):
+        if VERSION.LLVM_INTERFACE is True:
+            dividend_variable = self.ctx.newSymbolicVariable(128, 'dividend')
+            divisor_variable = self.ctx.newSymbolicVariable(128, 'divisor')
+            for width in [8, 32, 100]:
+                mask = 2**width - 1
+                minimum = 2**(width - 1)
+                dividend_node = self.ast.extract(width - 1, 0, self.ast.variable(dividend_variable))
+                divisor_node = self.ast.extract(width - 1, 0, self.ast.variable(divisor_variable))
+                simplified = self.ctx.simplify(self.ast.bvsmod(dividend_node, divisor_node), llvm=True)
+                guarded = self.ast.ite(self.ast.bvult(dividend_node, self.ast.bv(5, width)), self.ast.bvsmod(dividend_node, self.ast.bv(0, width)), divisor_node)
+                simplified_guarded = self.ctx.simplify(guarded, llvm=True)
+                for dividend in [0, 1, 5, 7, 99, minimum, minimum - 1, mask, mask - 1]:
+                    for divisor in [0, 1, 3, 100 & mask, minimum, minimum - 1, mask, mask - 1]:
+                        self.ctx.setConcreteVariableValue(dividend_variable, dividend)
+                        self.ctx.setConcreteVariableValue(divisor_variable, divisor)
+                        signed_dividend = dividend - 2**width if dividend >= minimum else dividend
+                        signed_divisor = divisor - 2**width if divisor >= minimum else divisor
+                        expected = dividend if divisor == 0 else (signed_dividend % signed_divisor) & mask
+                        self.assertEqual(simplified.evaluate(), expected, (width, dividend, divisor))
+                        guarded_expected = dividend if dividend < 5 else divisor
+                        self.assertEqual(simplified_guarded.evaluate(), guarded_expected, ('guarded', width, dividend, divisor))
+        return
+
     def test_rotation_amount_multiple_of_width(self):
         if VERSION.LLVM_INTERFACE is True:
             symbolic = self.ctx.newSymbolicVariable(128, 'x')

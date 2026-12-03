@@ -275,10 +275,15 @@ namespace triton {
         case triton::ast::BVSLT_NODE:
           return this->llvmIR.CreateICmpSLT(children[0], children[1]);
 
+        // The remainder takes the sign of the divisor: add the divisor to a non-zero remainder of the opposite sign
         case triton::ast::BVSMOD_NODE: {
-          auto* LHS = children[0];
-          auto* RHS = children[1];
-          return this->llvmIR.CreateSRem(this->llvmIR.CreateAdd(this->llvmIR.CreateSRem(LHS, RHS), RHS), RHS);
+          auto* type      = children[1]->getType();
+          auto* zero      = llvm::ConstantInt::get(type, 0);
+          auto* byZero    = this->llvmIR.CreateICmpEQ(children[1], zero);
+          auto* remainder = this->llvmIR.CreateSRem(children[0], nonZeroDivisor(this->llvmIR, children[0], children[1], true));
+          auto* mismatch  = this->llvmIR.CreateAnd(this->llvmIR.CreateICmpNE(remainder, zero), this->llvmIR.CreateICmpNE(this->llvmIR.CreateICmpSLT(remainder, zero), this->llvmIR.CreateICmpSLT(children[1], zero)));
+          auto* modulo    = this->llvmIR.CreateSelect(mismatch, this->llvmIR.CreateAdd(remainder, children[1]), remainder);
+          return this->llvmIR.CreateSelect(byZero, children[0], modulo);
         }
 
         case triton::ast::BVSREM_NODE: {
